@@ -1,0 +1,14 @@
+# koi 服务端配置，格式 key=value。
+# 只有行首的 # 是注释；四个键都必须填写，写错键名服务端会拒绝启动。
+
+# MySQL 服务器地址。localhost 表示走本机 unix socket，远程则填 IP 或主机名
+db_host=localhost
+
+# 连接数据库用的账号，只需要对 koi 库有增删改查权限
+db_user=koi
+
+# 上面账号的密码，要和建账号时设置的一致
+db_password=改成你的密码
+
+# 使用的库名，对应 sql/schema.sql 里建的库
+db_name=koi

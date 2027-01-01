@@ -17,11 +17,31 @@ add_library(koi_common STATIC
 target_include_directories(koi_common PUBLIC include)
 target_compile_options(koi_common PRIVATE -Wall -Wextra -Wpedantic)
 
+# 数据库模块：依赖 libmysqlclient（libmysqlclient-dev）
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(MYSQL REQUIRED IMPORTED_TARGET mysqlclient)
+add_library(koi_db STATIC
+  src/db/db.cc
+)
+target_include_directories(koi_db PUBLIC include)
+target_link_libraries(koi_db PUBLIC PkgConfig::MYSQL)
+target_compile_options(koi_db PRIVATE -Wall -Wextra -Wpedantic)
+
+# 认证模块：依赖 libargon2（libargon2-dev）
+pkg_check_modules(ARGON2 REQUIRED IMPORTED_TARGET libargon2)
+add_library(koi_auth STATIC
+  src/auth/auth.cc
+  src/auth/password.cc
+)
+target_include_directories(koi_auth PUBLIC include)
+target_link_libraries(koi_auth PUBLIC koi_common koi_db PRIVATE PkgConfig::ARGON2)
+target_compile_options(koi_auth PRIVATE -Wall -Wextra -Wpedantic)
+
 add_executable(koi_server
   src/server/server.cc
   src/server/main.cc
 )
-target_link_libraries(koi_server PRIVATE koi_common)
+target_link_libraries(koi_server PRIVATE koi_common koi_db koi_auth)
 target_compile_options(koi_server PRIVATE -Wall -Wextra -Wpedantic)
 
 # 命令行客户端（客户端目录不提交到 git；源码存在时才构建）
@@ -52,10 +72,29 @@ add_executable(test_server_ping
   tests/server/test_ping.cc
   src/server/server.cc
 )
-target_link_libraries(test_server_ping PRIVATE koi_common)
+target_link_libraries(test_server_ping PRIVATE koi_common koi_auth)
 target_include_directories(test_server_ping PRIVATE tests)
 target_compile_options(test_server_ping PRIVATE -Wall -Wextra -Wpedantic)
 add_test(NAME server.ping COMMAND test_server_ping)
+
+# 配置解析测试，不需要 MySQL 在运行
+add_executable(test_db_config tests/db/test_config.cc)
+target_link_libraries(test_db_config PRIVATE koi_db)
+target_include_directories(test_db_config PRIVATE tests)
+target_compile_options(test_db_config PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME db.config COMMAND test_db_config)
+
+add_executable(test_auth_password tests/auth/test_password.cc)
+target_link_libraries(test_auth_password PRIVATE koi_auth)
+target_include_directories(test_auth_password PRIVATE tests)
+target_compile_options(test_auth_password PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME auth.password COMMAND test_auth_password)
+
+add_executable(test_auth_credentials tests/auth/test_credentials.cc)
+target_link_libraries(test_auth_credentials PRIVATE koi_auth)
+target_include_directories(test_auth_credentials PRIVATE tests)
+target_compile_options(test_auth_credentials PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME auth.credentials COMMAND test_auth_credentials)
 
 # Qt 客户端（需要 Qt6 Widgets；没有 Qt6 时可 -DKOI_BUILD_CLIENT=OFF 跳过）
 option(KOI_BUILD_CLIENT "Build the Qt client" ON)

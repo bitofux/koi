@@ -8,6 +8,7 @@
 
 #include <koi/server/server.hpp>
 
+#include <koi/auth/auth.hpp>
 #include <koi/common/io.hpp>
 
 #include <arpa/inet.h>
@@ -35,7 +36,7 @@ void print_peer(const sockaddr_in& peer) {
 
 // 处理一个客户端连接：循环收帧、处理、回响应。
 // 直到对端关闭、收发出错或收到坏帧才返回；fd 由调用者关闭。
-void handle_client(int fd) {
+void handle_client(int fd, koi::db::Db& db) {
     // 这条连接的接收缓冲，跨多次 recv_frame 保留多收到的字节
     std::string buf;
 
@@ -59,7 +60,7 @@ void handle_client(int fd) {
                   << " seq=" << req.seq << " len=" << req.payload.size() << std::endl;
 
         // 2. 生成响应；未知命令也有响应，连接继续使用
-        const koi::common::Frame resp = handle_frame(req);
+        const koi::common::Frame resp = handle_frame(req, db);
 
         // 3. 发回响应
         if (!koi::common::send_frame(fd, resp)) {
@@ -73,16 +74,20 @@ void handle_client(int fd) {
 
 // 1. 响应先回显请求的 cmd 和 seq
 // 2. 按 cmd 分支填写 status 和 payload
-koi::common::Frame handle_frame(const koi::common::Frame& req) {
+koi::common::Frame handle_frame(const koi::common::Frame& req, koi::db::Db& db) {
     // 1. 客户端靠 cmd 和 seq 把响应对到请求上
     koi::common::Frame resp;
     resp.cmd = req.cmd;
     resp.seq = req.seq;
 
-    // 2. 目前只有 PING
+    // 2. 按命令号分发
     if (req.cmd == koi::common::kCmdPing) {
         resp.status = koi::common::kStatusOk;
         resp.payload = "pong";
+    } else if (req.cmd == koi::common::kCmdRegister) {
+        resp.status = koi::auth::register_user(db, req.payload);
+    } else if (req.cmd == koi::common::kCmdLogin) {
+        resp.status = koi::auth::login_user(db, req.payload);
     } else {
         resp.status = koi::common::kStatusUnknownCommand;
     }
@@ -94,7 +99,7 @@ koi::common::Frame handle_frame(const koi::common::Frame& req) {
 // 3. bind 到 0.0.0.0:port
 // 4. listen 开始监听
 // 5. 循环 accept 连接；每个连接交给 handle_client 收帧，处理完关闭再等下一个
-int run_server(std::uint16_t port) {
+int run_server(std::uint16_t port, koi::db::Db& db) {
     // 1. 创建监听 socket
     const int listen_fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (listen_fd < 0) {
@@ -146,7 +151,7 @@ int run_server(std::uint16_t port) {
         }
 
         print_peer(peer);
-        handle_client(conn_fd);
+        handle_client(conn_fd, db);
         ::close(conn_fd);
     }
 }
