@@ -18,3 +18,17 @@ CREATE TABLE IF NOT EXISTS users (
     -- 用户名唯一：注册时靠它判断重名
     UNIQUE KEY uk_users_username (username)
 ) ENGINE = InnoDB;
+
+-- 会话表：一行一个登录中的 token；一个用户可以同时有多行（多处登录）
+CREATE TABLE IF NOT EXISTS sessions (
+    -- token 的 SHA-256。不存 token 原文，数据库泄露也无法直接冒充
+    token_hash BINARY(32) NOT NULL,
+    -- 这个 token 属于哪个用户
+    user_id BIGINT UNSIGNED NOT NULL,
+    -- 过期时间：登录时刻加 1 天，不续期
+    expires_at TIMESTAMP NOT NULL,
+    -- 鉴权时按 token 哈希查找
+    PRIMARY KEY (token_hash),
+    -- 删除用户时他的会话一起删掉
+    CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE = InnoDB;

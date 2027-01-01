@@ -13,6 +13,7 @@
 #include <mysqld_error.h>
 
 #include <koi/auth/password.hpp>
+#include <koi/auth/session.hpp>
 #include <koi/common/protocol.hpp>
 
 namespace koi::auth {
@@ -64,12 +65,12 @@ std::uint16_t insert_user(MYSQL* conn, const std::string& username, const std::s
     return status;
 }
 
-// 按用户名取密码哈希。
+// 按用户名取用户编号和密码哈希。
 // 返回 false：数据库出错（原因已打印）；
 // 返回 true：查询成功，hash 为空表示没有这个用户。
-bool find_password_hash(MYSQL* conn, const std::string& username, std::string& hash) {
+bool find_user(MYSQL* conn, const std::string& username, std::uint64_t& id, std::string& hash) {
     // 1. 预处理语句
-    const std::string sql = "SELECT password_hash FROM users WHERE username = ?";
+    const std::string sql = "SELECT id, password_hash FROM users WHERE username = ?";
     MYSQL_STMT* stmt = mysql_stmt_init(conn);
     if (stmt == nullptr) {
         std::cerr << "mysql_stmt_init failed" << std::endl;
@@ -82,23 +83,28 @@ bool find_password_hash(MYSQL* conn, const std::string& username, std::string& h
     param.buffer = const_cast<char*>(username.data());
     param.buffer_length = username.size();
 
-    // 3. 结果列：缓冲按列宽 128 分配，length 由库填实际长度
+    // 3. 结果两列：id，以及按列宽 128 分配缓冲的哈希（length 由库填实际长度）
+    unsigned long long user_id = 0;
     char column[128];
     unsigned long length = 0;
-    MYSQL_BIND result = {};
-    result.buffer_type = MYSQL_TYPE_STRING;
-    result.buffer = column;
-    result.buffer_length = sizeof(column);
-    result.length = &length;
+    MYSQL_BIND results[2] = {};
+    results[0].buffer_type = MYSQL_TYPE_LONGLONG;
+    results[0].buffer = &user_id;
+    results[0].is_unsigned = true;
+    results[1].buffer_type = MYSQL_TYPE_STRING;
+    results[1].buffer = column;
+    results[1].buffer_length = sizeof(column);
+    results[1].length = &length;
 
     // 4. 执行并取第一行；用户名唯一，最多一行
     hash.clear();
     bool ok = false;
     if (mysql_stmt_prepare(stmt, sql.data(), sql.size()) == 0 &&
         !mysql_stmt_bind_param(stmt, &param) && mysql_stmt_execute(stmt) == 0 &&
-        !mysql_stmt_bind_result(stmt, &result)) {
+        !mysql_stmt_bind_result(stmt, results)) {
         const int fetched = mysql_stmt_fetch(stmt);
         if (fetched == 0) {
+            id = user_id;
             hash.assign(column, length);
             ok = true;
         } else if (fetched == MYSQL_NO_DATA) {
@@ -182,9 +188,10 @@ std::uint16_t register_user(koi::db::Db& db, const std::string& payload) {
 
 // 1. 解析校验
 // 2. 确认数据库连接可用
-// 3. 取这个用户的哈希
+// 3. 取这个用户的编号和哈希
 // 4. 验证密码
-std::uint16_t login_user(koi::db::Db& db, const std::string& payload) {
+// 5. 发 token
+std::uint16_t login_user(koi::db::Db& db, const std::string& payload, std::string& token) {
     // 1. 规则和注册一致
     std::string username;
     std::string password;
@@ -200,15 +207,22 @@ std::uint16_t login_user(koi::db::Db& db, const std::string& payload) {
     }
 
     // 3. 查库
+    std::uint64_t user_id = 0;
     std::string hash;
-    if (!find_password_hash(db.handle(), username, hash)) {
+    if (!find_user(db.handle(), username, user_id, hash)) {
         return koi::common::kStatusServerError;
     }
 
     // 4. 用户不存在时也验证一次假哈希，结果一律算失败
     const bool exists = !hash.empty();
     const bool matched = verify_password(password, exists ? hash : dummy_hash());
-    return exists && matched ? koi::common::kStatusOk : koi::common::kStatusAuthFailed;
+    if (!exists || !matched) {
+        return koi::common::kStatusAuthFailed;
+    }
+
+    // 5. 验证通过才建会话
+    return create_session(db, user_id, token) ? koi::common::kStatusOk
+                                              : koi::common::kStatusServerError;
 }
 
 } // namespace koi::auth

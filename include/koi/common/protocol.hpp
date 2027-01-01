@@ -27,6 +27,9 @@ inline constexpr std::size_t kHeaderSize = 16;
 // 单个数据帧payload的最大长度，在解码时长度超过它就直接报错
 inline constexpr std::uint32_t kPayloadMax = 16u * 1024 * 1024;
 
+// 会话 token 的字节数。登录响应的 payload 就是它
+inline constexpr std::size_t kTokenSize = 32;
+
 // 命令号：ping，服务端响应pong
 inline constexpr std::uint16_t kCmdPing = 1;
 
@@ -35,6 +38,12 @@ inline constexpr std::uint16_t kCmdRegister = 2;
 
 // 命令号：登录，payload 同注册
 inline constexpr std::uint16_t kCmdLogin = 3;
+
+// 命令号：查询当前登录的是谁。需要登录：payload 以 token 开头
+inline constexpr std::uint16_t kCmdWhoami = 4;
+
+// 命令号：登出，让这个 token 失效。需要登录
+inline constexpr std::uint16_t kCmdLogout = 5;
 
 // 响应状态：处理成功
 inline constexpr std::uint16_t kStatusOk = 0;
@@ -61,6 +70,8 @@ struct Frame {
     std::uint32_t seq = 0;   // 序列号
     std::string payload;     // 负载数据(可为空)
 };
+// 响应状态：需要登录的命令没带有效 token（缺失、错误或已过期）
+inline constexpr std::uint16_t kStatusUnauthorized = 6;
 } // namespace koi::common
 
 #endif // PROTOCOL_HPP

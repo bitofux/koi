@@ -29,11 +29,12 @@ bool parse_credentials(const std::string& payload, std::string& username, std::s
 std::uint16_t register_user(koi::db::Db& db, const std::string& payload);
 
 // 处理登录请求，返回要填进响应的 status：
-//   kStatusOk          账号和密码正确
+//   kStatusOk          账号和密码正确，token 是新会话的 kTokenSize 字节
 //   kStatusBadRequest  payload 不符合规则
 //   kStatusAuthFailed  用户不存在或密码错误（故意不区分）
 //   kStatusServerError 数据库或哈希出错（原因打印在服务端）
-std::uint16_t login_user(koi::db::Db& db, const std::string& payload);
+// 返回其他值时 token 不变。
+std::uint16_t login_user(koi::db::Db& db, const std::string& payload, std::string& token);
 
 } // namespace koi::auth
 

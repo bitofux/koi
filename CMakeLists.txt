@@ -27,14 +27,16 @@ target_include_directories(koi_db PUBLIC include)
 target_link_libraries(koi_db PUBLIC PkgConfig::MYSQL)
 target_compile_options(koi_db PRIVATE -Wall -Wextra -Wpedantic)
 
-# 认证模块：依赖 libargon2（libargon2-dev）
+# 认证模块：依赖 libargon2（libargon2-dev）和 OpenSSL 的 libcrypto（libssl-dev，用于 SHA-256）
+pkg_check_modules(CRYPTO REQUIRED IMPORTED_TARGET libcrypto)
 pkg_check_modules(ARGON2 REQUIRED IMPORTED_TARGET libargon2)
 add_library(koi_auth STATIC
   src/auth/auth.cc
   src/auth/password.cc
+  src/auth/session.cc
 )
 target_include_directories(koi_auth PUBLIC include)
-target_link_libraries(koi_auth PUBLIC koi_common koi_db PRIVATE PkgConfig::ARGON2)
+target_link_libraries(koi_auth PUBLIC koi_common koi_db PRIVATE PkgConfig::ARGON2 PkgConfig::CRYPTO)
 target_compile_options(koi_auth PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(koi_server

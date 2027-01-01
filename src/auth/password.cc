@@ -9,10 +9,9 @@
 #include <koi/auth/password.hpp>
 
 #include <argon2.h>
-#include <cerrno>
 #include <cstdint>
-#include <sys/random.h>
-#include <sys/types.h>
+
+#include "random.hpp"
 
 namespace koi::auth {
 
@@ -25,23 +24,6 @@ constexpr std::uint32_t kParallelism = 1;      // 并行度 p
 constexpr std::size_t kSaltBytes = 16;         // 盐的字节数
 constexpr std::size_t kHashBytes = 32;         // 哈希结果的字节数
 constexpr std::size_t kEncodedBytes = 128;     // PHC 字符串缓冲大小，与库里列宽一致
-
-// 用内核随机数填满 buf 的 size 字节；失败返回 false
-bool fill_random(unsigned char* buf, std::size_t size) {
-    std::size_t filled = 0;
-    while (filled < size) {
-        const ssize_t n = ::getrandom(buf + filled, size - filled, 0);
-        if (n < 0) {
-            // 被信号打断时重试
-            if (errno == EINTR) {
-                continue;
-            }
-            return false;
-        }
-        filled += static_cast<std::size_t>(n);
-    }
-    return true;
-}
 
 } // namespace
 

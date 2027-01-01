@@ -9,6 +9,7 @@
 #include <koi/server/server.hpp>
 
 #include <koi/auth/auth.hpp>
+#include <koi/auth/session.hpp>
 #include <koi/common/io.hpp>
 
 #include <arpa/inet.h>
@@ -87,7 +88,16 @@ koi::common::Frame handle_frame(const koi::common::Frame& req, koi::db::Db& db) 
     } else if (req.cmd == koi::common::kCmdRegister) {
         resp.status = koi::auth::register_user(db, req.payload);
     } else if (req.cmd == koi::common::kCmdLogin) {
-        resp.status = koi::auth::login_user(db, req.payload);
+        resp.status = koi::auth::login_user(db, req.payload, resp.payload);
+    } else if (req.cmd == koi::common::kCmdWhoami) {
+        // 需要登录的命令：先鉴权，通过后才处理
+        koi::auth::User user;
+        resp.status = koi::auth::authenticate(db, req.payload, user);
+        if (resp.status == koi::common::kStatusOk) {
+            resp.payload = user.name;
+        }
+    } else if (req.cmd == koi::common::kCmdLogout) {
+        resp.status = koi::auth::logout(db, req.payload);
     } else {
         resp.status = koi::common::kStatusUnknownCommand;
     }

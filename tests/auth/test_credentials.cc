@@ -7,6 +7,7 @@
  */
 
 #include <koi/auth/auth.hpp>
+#include <koi/auth/session.hpp>
 #include <koi/common/protocol.hpp>
 
 #include <string>
@@ -56,6 +57,15 @@ int main() {
     // 不合法的请求不会碰数据库，所以未连接的 Db 也能测
     koi::db::Db db;
     CHECK(register_user(db, "bad") == koi::common::kStatusBadRequest);
-    CHECK(login_user(db, "bad") == koi::common::kStatusBadRequest);
+    std::string token;
+    CHECK(login_user(db, "bad", token) == koi::common::kStatusBadRequest);
+    CHECK(token.empty());
+
+    // 长度不够一个 token 直接拒绝，同样不碰数据库
+    User user;
+    CHECK(authenticate(db, "", user) == koi::common::kStatusUnauthorized);
+    CHECK(authenticate(db, std::string(31, 'x'), user) == koi::common::kStatusUnauthorized);
+    CHECK(user.id == 0);
+    CHECK(logout(db, "") == koi::common::kStatusUnauthorized);
     return 0;
 }
