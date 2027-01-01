@@ -56,7 +56,7 @@ bool magic_ok(const std::string& buf) {
 
 } // namespace
 
-// 1. 拼 16 字节头：magic | cmd | flags | seq | len
+// 1. 拼 16 字节头：magic | cmd | status | seq | len
 // 2. 拼 payload
 std::string encode(const Frame& frame) {
     std::string out;
@@ -65,7 +65,7 @@ std::string encode(const Frame& frame) {
     // magic "KOI\0"
     out.append(reinterpret_cast<const char*>(kMagic), kMagicSize);
     put16(out, frame.cmd);
-    put16(out, frame.flags);
+    put16(out, frame.status);
     put32(out, frame.seq);
     put32(out, static_cast<std::uint32_t>(frame.payload.size()));
     out.append(frame.payload);
@@ -94,7 +94,7 @@ DecodeStatus decode_one(std::string& buf, Frame& out) {
     }
 
     out.cmd = get16(buf.data() + 4);
-    out.flags = get16(buf.data() + 6);
+    out.status = get16(buf.data() + 6);
     out.seq = get32(buf.data() + 8);
     out.payload = buf.substr(kHeaderSize, len);
     buf.erase(0, kHeaderSize + len);

@@ -20,7 +20,7 @@ namespace {
 void test_encode_layout() {
     Frame f;
     f.cmd = kCmdPing;
-    f.flags = 0x0102;
+    f.status = 0x0102;
     f.seq = 0x03040506;
     f.payload = "hi";
 
@@ -35,7 +35,7 @@ void test_encode_layout() {
     // cmd = 0x0001
     CHECK(bytes[4] == '\0');
     CHECK(bytes[5] == '\x01');
-    // flags = 0x0102
+    // status = 0x0102
     CHECK(bytes[6] == '\x01');
     CHECK(bytes[7] == '\x02');
     // seq = 0x03040506
@@ -56,7 +56,7 @@ void test_encode_layout() {
 void test_roundtrip() {
     Frame in;
     in.cmd = 42;
-    in.flags = 7;
+    in.status = 7;
     in.seq = 123456;
     in.payload = std::string("\0K\0I", 4); // 含 '\0' 的二进制负载
 
@@ -65,7 +65,7 @@ void test_roundtrip() {
     CHECK(decode_one(buf, out) == DecodeStatus::kOk);
     CHECK(buf.empty());
     CHECK(out.cmd == in.cmd);
-    CHECK(out.flags == in.flags);
+    CHECK(out.status == in.status);
     CHECK(out.seq == in.seq);
     CHECK(out.payload == in.payload);
 }
@@ -149,7 +149,7 @@ void test_too_large() {
     Frame in;
     in.cmd = kCmdPing;
     std::string buf = encode(in);
-    // 把 len 字段改成 kPayloadSize + 1（大端 0x01000001）
+    // 把 len 字段改成 kPayloadMax + 1（大端 0x01000001）
     buf[12] = '\x01';
     buf[13] = '\x00';
     buf[14] = '\x00';

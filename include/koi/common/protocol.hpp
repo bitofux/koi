@@ -30,10 +30,16 @@ inline constexpr std::uint32_t kPayloadMax = 16u * 1024 * 1024;
 // 命令号：ping，服务端响应pong
 inline constexpr std::uint16_t kCmdPing = 1;
 
+// 响应状态：处理成功
+inline constexpr std::uint16_t kStatusOk = 0;
+
+// 响应状态：服务端不认识请求里的命令号
+inline constexpr std::uint16_t kStatusUnknownCommand = 1;
+
 // 数据帧在内存中的格式
 struct Frame {
     std::uint16_t cmd = 0;   // 命令号
-    std::uint16_t flags = 0; // 标志位
+    std::uint16_t status = 0; // 请求填 0；响应填处理结果（kStatus*）
     std::uint32_t seq = 0;   // 序列号
     std::string payload;     // 负载数据(可为空)
 };

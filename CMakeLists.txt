@@ -12,6 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(koi_common STATIC
   src/common/frame.cc
+  src/common/io.cc
 )
 target_include_directories(koi_common PUBLIC include)
 target_compile_options(koi_common PRIVATE -Wall -Wextra -Wpedantic)
@@ -44,6 +45,7 @@ function(koi_add_test module name)
 endfunction()
 
 koi_add_test(common frame)
+koi_add_test(common io)
 
 # 服务端测试需要同时编译 server.cc，因此单独定义目标
 add_executable(test_server_ping

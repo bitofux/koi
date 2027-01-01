@@ -20,9 +20,10 @@ namespace koi::server {
 // 返回值：正常运行不会返回；启动失败返回非 0。
 int run_server(std::uint16_t port);
 
-// 处理一条已解出的请求帧，生成对应响应帧。
-// 返回 true：req 是已知命令，resp 已填好；返回 false：未知命令，resp 不修改。
-bool handle_frame(const koi::common::Frame& req, koi::common::Frame& resp);
+// 处理一条请求帧，返回要发回给客户端的响应帧。
+// 响应的 cmd 和 seq 总是与请求相同；status 表示处理结果，
+// 未知命令返回 kStatusUnknownCommand、payload 为空。
+koi::common::Frame handle_frame(const koi::common::Frame& req);
 
 } // namespace koi::server
 

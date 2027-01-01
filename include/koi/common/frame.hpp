@@ -20,7 +20,7 @@ enum class DecodeStatus {
     kOk,       // 取出一条完整帧，out 有效，buf 中已删掉这一帧的字节
     kNeedMore, // 字节还不够一条完整帧，buf 原样保留，等下次再喂
     kBadMagic, // magic 不是 "KOI\0"，字节流已不可信
-    kTooLarge, // 帧头里的 len 超过 kPayloadSize，字节流已不可信
+    kTooLarge, // 帧头里的 len 超过 kPayloadMax，字节流已不可信
 };
 
 // 把一条消息编码成线上字节（16 字节头 + payload）

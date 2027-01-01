@@ -8,7 +8,7 @@
 
 #include <koi/server/server.hpp>
 
-#include <koi/common/frame.hpp>
+#include <koi/common/io.hpp>
 
 #include <arpa/inet.h>
 #include <cerrno>
@@ -33,102 +33,60 @@ void print_peer(const sockaddr_in& peer) {
     std::cout << "client connected: " << ip << ":" << ntohs(peer.sin_port) << std::endl;
 }
 
-// 把 data 的全部字节通过 fd 发出。
-// send 可能只发一部分，循环发送直到全部发完；返回 false 表示连接已不可用。
-bool send_all(int fd, const std::string& data) {
-    std::size_t sent = 0;
-    while (sent < data.size()) {
-        const ssize_t n = ::send(fd, data.data() + sent, data.size() - sent, MSG_NOSIGNAL);
-        if (n < 0) {
-            // 被信号打断时重试，其他错误结束发送
-            if (errno == EINTR) {
-                continue;
-            }
-            std::cerr << "send failed: " << std::strerror(errno) << std::endl;
-            return false;
-        }
-        if (n == 0) {
-            return false;
-        }
-        sent += static_cast<std::size_t>(n);
-    }
-    return true;
-}
-
-// 处理一个客户端连接：循环 recv，把字节追加到接收缓冲，再用 decode_one 取帧。
-// 直到对端关闭、recv 出错或收到坏帧才返回；fd 由调用者关闭。
+// 处理一个客户端连接：循环收帧、处理、回响应。
+// 直到对端关闭、收发出错或收到坏帧才返回；fd 由调用者关闭。
 void handle_client(int fd) {
-    // 接收缓冲：保存尚未组成完整帧的字节（可能包含半帧或粘在一起的多帧）
+    // 这条连接的接收缓冲，跨多次 recv_frame 保留多收到的字节
     std::string buf;
-    // 每次 recv 的临时缓冲
-    char chunk[4096];
 
     while (true) {
-        const ssize_t n = ::recv(fd, chunk, sizeof(chunk), 0);
-        if (n < 0) {
-            // 被信号打断时重试，其他错误结束这个连接
-            if (errno == EINTR) {
-                continue;
-            }
-            std::cerr << "recv failed: " << std::strerror(errno) << std::endl;
-            return;
-        }
-        if (n == 0) {
-            // 对端关闭了连接
+        // 1. 收一条完整请求帧
+        koi::common::Frame req;
+        const koi::common::RecvStatus received = koi::common::recv_frame(fd, buf, req);
+        if (received == koi::common::RecvStatus::kClosed) {
             std::cout << "client disconnected" << std::endl;
             return;
         }
+        if (received == koi::common::RecvStatus::kError) {
+            std::cerr << "recv failed: " << std::strerror(errno) << std::endl;
+            return;
+        }
+        if (received == koi::common::RecvStatus::kBadFrame) {
+            std::cerr << "bad frame, closing connection" << std::endl;
+            return;
+        }
+        std::cout << "frame received: cmd=" << req.cmd << " status=" << req.status
+                  << " seq=" << req.seq << " len=" << req.payload.size() << std::endl;
 
-        // 把本次收到的字节追加到缓冲末尾
-        buf.append(chunk, static_cast<std::size_t>(n));
+        // 2. 生成响应；未知命令也有响应，连接继续使用
+        const koi::common::Frame resp = handle_frame(req);
 
-        // 一次 recv 可能含多帧，循环把能解出的帧都取出来
-        while (true) {
-            koi::common::Frame frame;
-            const koi::common::DecodeStatus status = koi::common::decode_one(buf, frame);
-            if (status == koi::common::DecodeStatus::kNeedMore) {
-                // 还不够一帧，回到外层继续 recv
-                break;
-            }
-            if (status == koi::common::DecodeStatus::kBadMagic ||
-                status == koi::common::DecodeStatus::kTooLarge) {
-                // 字节流已不可信，直接结束这个连接
-                std::cerr << "bad frame, closing connection" << std::endl;
-                return;
-            }
-
-            // status == kOk：取出一条完整帧，打印后交给 handle_frame 生成响应
-            std::cout << "frame received: cmd=" << frame.cmd << " flags=" << frame.flags
-                      << " seq=" << frame.seq << " len=" << frame.payload.size() << std::endl;
-
-            koi::common::Frame resp;
-            if (!handle_frame(frame, resp)) {
-                // M1 对未知命令直接关闭连接，M2 再统一返回错误响应
-                std::cerr << "unknown command: " << frame.cmd << std::endl;
-                return;
-            }
-
-            // 把响应帧编码成字节并全部发回
-            const std::string bytes = koi::common::encode(resp);
-            if (!send_all(fd, bytes)) {
-                return;
-            }
+        // 3. 发回响应
+        if (!koi::common::send_frame(fd, resp)) {
+            std::cerr << "send failed: " << std::strerror(errno) << std::endl;
+            return;
         }
     }
 }
 
 } // namespace
 
-// 处理一条请求帧：目前只支持 PING，响应帧回显 seq，payload 固定为 "pong"
-bool handle_frame(const koi::common::Frame& req, koi::common::Frame& resp) {
-    if (req.cmd != koi::common::kCmdPing) {
-        return false;
+// 1. 响应先回显请求的 cmd 和 seq
+// 2. 按 cmd 分支填写 status 和 payload
+koi::common::Frame handle_frame(const koi::common::Frame& req) {
+    // 1. 客户端靠 cmd 和 seq 把响应对到请求上
+    koi::common::Frame resp;
+    resp.cmd = req.cmd;
+    resp.seq = req.seq;
+
+    // 2. 目前只有 PING
+    if (req.cmd == koi::common::kCmdPing) {
+        resp.status = koi::common::kStatusOk;
+        resp.payload = "pong";
+    } else {
+        resp.status = koi::common::kStatusUnknownCommand;
     }
-    resp.cmd = koi::common::kCmdPing; // 响应命令号与请求相同
-    resp.flags = 0;                   // 目前没有标志位
-    resp.seq = req.seq;               // 回显请求序号，便于客户端配对
-    resp.payload = "pong";            // 固定响应内容
-    return true;
+    return resp;
 }
 
 // 1. 创建 IPv4 TCP socket
@@ -171,7 +129,7 @@ int run_server(std::uint16_t port) {
     }
     std::cout << "koi_server listening on 0.0.0.0:" << port << std::endl;
 
-    // 5. 循环接受连接；当前小步只验证监听和连接建立
+    // 5. 循环接受连接，一次只服务一个客户端
     while (true) {
         sockaddr_in peer{};
         socklen_t peer_len = sizeof(peer);
